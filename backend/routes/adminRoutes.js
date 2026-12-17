@@ -7,22 +7,10 @@ const { requireAdmin, requireSuperAdmin } = require("../middleware/auth");
 
 const router = express.Router();
 
-const os = require("os");
-
-// Multer Storage Configuration for dynamic Excel/PDF file uploading
-const uploadDir = process.env.VERCEL ? os.tmpdir() : "uploads";
-
-const excelStorage = multer.diskStorage({
-    destination: function (req, file, cb) {
-        cb(null, uploadDir);
-    },
-    filename: function (req, file, cb) {
-        cb(null, Date.now() + "-" + file.originalname);
-    }
-});
-
+// Memory storage avoids disk/folder issues across Vercel serverless and local runs
 const fileUpload = multer({
-    storage: excelStorage,
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 15 * 1024 * 1024 },
     fileFilter: function (req, file, cb) {
         const ext = path.extname(file.originalname).toLowerCase();
         if (ext === ".xlsx" || ext === ".xls" || ext === ".pdf") {

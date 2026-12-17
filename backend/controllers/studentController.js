@@ -1,18 +1,13 @@
 const path = require("path");
 const fs   = require("fs");
 const mongoose = require("mongoose");
+const PDFDocument = require("pdfkit");
 
 const { uploadFile } = require("../../database/config/cloudinary");
 
 const User = require("../../database/models/User");
-let Result;
-try {
-    Result = require("../../database/models/Result");
-} catch (e) {
-    try {
-        Result = require("../../database/models/result");
-    } catch (e2) {}
-}
+const Result = require("../../database/models/result");
+const extractPdfText = require("../utils/extractPdfText");
 const Company = require("../../database/models/Company");
 const Application = require("../../database/models/Application");
 const Notification = require("../../database/models/Notification");
@@ -390,7 +385,8 @@ exports.getTechnicalQuestions = async (req, res) => {
 // Update student profile info
 exports.updateProfile = async (req, res) => {
     try {
-        if (!req.session.user) {
+        const activeUser = req.user || (req.session && req.session.user);
+        if (!activeUser) {
             return res.status(401).send("Login First");
         }
         const {
@@ -404,7 +400,7 @@ exports.updateProfile = async (req, res) => {
             github
         } = req.body;
 
-        const user = await User.findById(req.session.user._id);
+        const user = await User.findById(activeUser._id || activeUser.id);
         if (!user) {
             return res.status(404).send("User not found");
         }
@@ -433,7 +429,9 @@ exports.updateProfile = async (req, res) => {
             message: "Your profile information was updated."
         });
 
-        req.session.user.name = user.name;
+        if (req.session && req.session.user) {
+            req.session.user.name = user.name;
+        }
         res.send("Profile Updated Successfully");
     } catch (err) {
         console.log(err);
@@ -444,10 +442,11 @@ exports.updateProfile = async (req, res) => {
 // Upload student profile image → Cloudinary or Local Fallback
 exports.uploadProfileImage = async (req, res) => {
     try {
-        if (!req.session.user) return res.redirect('/login');
+        const activeUser = req.user || (req.session && req.session.user);
+        if (!activeUser) return res.redirect('/login');
         if (!req.file) return res.status(400).send("No image file received.");
 
-        const user = await User.findById(req.session.user._id);
+        const user = await User.findById(activeUser._id || activeUser.id);
         if (!user) return res.status(404).send("User not found");
 
         // Upload buffer directly via our fallback utility
@@ -460,7 +459,9 @@ exports.uploadProfileImage = async (req, res) => {
 
         user.profileImage = imageUrl;
         const savedUser = await user.save();
-        req.session.user.profileImage = savedUser.profileImage;
+        if (req.session && req.session.user) {
+            req.session.user.profileImage = savedUser.profileImage;
+        }
         res.redirect('/profile');
     } catch (err) {
         console.error("Profile upload error:", err);
@@ -469,13 +470,13 @@ exports.uploadProfileImage = async (req, res) => {
 };
 
 // Upload custom PDF resume → Cloudinary or Local Fallback
-// Upload custom PDF resume → Cloudinary or Local Fallback
 exports.uploadResume = async (req, res) => {
     try {
-        if (!req.session.user) return res.status(401).send("Login First");
+        const activeUser = req.user || (req.session && req.session.user);
+        if (!activeUser) return res.status(401).send("Login First");
         if (!req.file) return res.status(400).send("No PDF file received.");
 
-        const user = await User.findById(req.session.user._id);
+        const user = await User.findById(activeUser._id || activeUser.id);
         if (!user) return res.status(404).send("User not found");
 
         user.resumeBuffer = req.file.buffer;
@@ -488,7 +489,9 @@ exports.uploadResume = async (req, res) => {
             message: `Your resume (${user.resume}) has been uploaded successfully.`
         }).catch(() => {});
 
-        req.session.user.resume = user.resume;
+        if (req.session && req.session.user) {
+            req.session.user.resume = user.resume;
+        }
         if (req.xhr || (req.headers.accept && req.headers.accept.includes('application/json'))) {
             return res.json({ success: true, message: "Resume Uploaded & Attached Successfully!", filename: user.resume });
         }
@@ -505,16 +508,19 @@ exports.uploadResume = async (req, res) => {
 // Delete attached resume
 exports.deleteResume = async (req, res) => {
     try {
-        if (!req.session.user) return res.status(401).send("Login First");
+        const activeUser = req.user || (req.session && req.session.user);
+        if (!activeUser) return res.status(401).send("Login First");
 
-        const user = await User.findById(req.session.user._id);
+        const user = await User.findById(activeUser._id || activeUser.id);
         if (!user) return res.status(404).send("User not found");
 
         user.resume = null;
         user.resumeBuffer = null;
         await user.save();
 
-        req.session.user.resume = null;
+        if (req.session && req.session.user) {
+            req.session.user.resume = null;
+        }
 
         await Notification.create({
             userId: user._id,
@@ -564,8 +570,12 @@ const getSkillDescription = (skillName) => {
 // Generate AI PDF Resume
 exports.buildResume = async (req, res) => {
     try {
+        const activeUser = req.user || (req.session && req.session.user);
+        if (!activeUser) {
+            return res.status(401).json({ error: "Login required" });
+        }
         const { hasProjects, projects, linkedin, github } = req.body;
-        const user = await User.findById(req.session.user._id);
+        const user = await User.findById(activeUser._id || activeUser.id);
         if (!user) {
             return res.status(404).json({ error: "User not found" });
         }
@@ -587,17 +597,9 @@ exports.buildResume = async (req, res) => {
             await user.save();
         }
 
-        const uploadDir = path.join(__dirname, "../../frontend/public/uploads/resumes");
-        if (!fs.existsSync(uploadDir)) {
-            fs.mkdirSync(uploadDir, { recursive: true });
-        }
-
         const doc = new PDFDocument({ margin: 0, size: 'LETTER' });
-        const filename = "resume-" + user._id + "-" + Date.now() + ".pdf";
-        const filepath = path.join(uploadDir, filename);
-
-        const writeStream = fs.createWriteStream(filepath);
-        doc.pipe(writeStream);
+        const pdfChunks = [];
+        doc.on('data', chunk => pdfChunks.push(chunk));
 
         // Premium Color Palettes - Different every time!
         const palettes = [
@@ -842,23 +844,13 @@ exports.buildResume = async (req, res) => {
         doc.fillColor(white).font("Helvetica").fontSize(7)
            .text("Generated by Placement Portal AI Resume Builder", 0, 779, { align: "center", width: PAGE_W });
 
-        doc.end();
-
-        writeStream.on('finish', async () => {
+        doc.on('end', async () => {
             try {
-                // Read local temp file buffer
-                const fileBuffer = fs.readFileSync(filepath);
+                const fileBuffer = Buffer.concat(pdfChunks);
 
                 user.resumeBuffer = fileBuffer;
                 user.resume = "attached";
                 await user.save();
-
-                // Clean up the local temp file
-                try {
-                    fs.unlinkSync(filepath);
-                } catch (cleanupErr) {
-                    console.error("Temp file cleanup error:", cleanupErr);
-                }
 
                 await Notification.create({
                     userId: user._id,
@@ -866,13 +858,17 @@ exports.buildResume = async (req, res) => {
                     message: "A professional PDF resume was automatically built from your profile and saved to the database."
                 });
 
-                req.session.user.resume = user.resume;
+                if (req.session && req.session.user) {
+                    req.session.user.resume = user.resume;
+                }
                 res.json({ success: true, filename: user.resume });
             } catch (err) {
                 console.error("Mongoose PDF save failed:", err);
                 res.status(500).json({ error: "Failed to save generated resume to database." });
             }
         });
+
+        doc.end();
 
     } catch (err) {
         console.error(err);
@@ -1167,10 +1163,11 @@ exports.logCheating = async (req, res) => {
         let name = candidateName || "";
         let email = candidateEmail || "";
 
-        if (req.session && req.session.user) {
-            userId = req.session.user._id;
-            name = name || req.session.user.name || "Registered Candidate";
-            email = email || req.session.user.email || "";
+        const activeUser = req.user || (req.session && req.session.user);
+        if (activeUser) {
+            userId = activeUser._id || activeUser.id;
+            name = name || activeUser.name || "Registered Candidate";
+            email = email || activeUser.email || "";
         }
 
         if (!name) name = "Assessment Candidate";
@@ -1504,10 +1501,9 @@ exports.analyzeATSResume = async (req, res) => {
         // If stored PDF buffer exists, extract raw text using pdf-parse
         if (user.resumeBuffer && user.resumeBuffer.length > 0) {
             try {
-                const pdfParse = require("pdf-parse");
-                const parsed = await pdfParse(user.resumeBuffer);
-                if (parsed && parsed.text) {
-                    resumeText += " " + parsed.text;
+                const extracted = await extractPdfText(user.resumeBuffer);
+                if (extracted) {
+                    resumeText += " " + extracted;
                 }
             } catch (pErr) {
                 console.warn("PDF parse fallback warning:", pErr.message);

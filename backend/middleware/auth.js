@@ -33,7 +33,7 @@ function resolveAdmin(req) {
     if (req.session && req.session.user) {
         return null;
     }
-    return req.session.admin || null;
+    return (req.session && req.session.admin) || null;
 }
 
 function resolveUser(req) {
@@ -56,7 +56,7 @@ function resolveUser(req) {
     if (req.session && req.session.admin) {
         return null;
     }
-    return req.session.user || null;
+    return (req.session && req.session.user) || null;
 }
 
 function setNoCacheHeaders(res) {

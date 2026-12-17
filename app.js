@@ -22,6 +22,7 @@ const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
 
 let isSettingsInitialized = false;
+let settingsInitPromise = null;
 
 // ─── Seed Exam Settings & Migrate Schemas ─────────────────────────────────────
 const initializeSettings = async () => {
@@ -84,15 +85,22 @@ app.use(async (req, res, next) => {
     try {
         await connectDB();
         if (!isSettingsInitialized && mongoose.connection.readyState === 1) {
-            isSettingsInitialized = true;
-            initializeSettings().catch(err => console.error('Failed to initialize settings:', err));
+            if (!settingsInitPromise) {
+                settingsInitPromise = initializeSettings()
+                    .then(() => { isSettingsInitialized = true; })
+                    .catch(err => {
+                        settingsInitPromise = null;
+                        console.error('Failed to initialize settings:', err);
+                    });
+            }
+            await settingsInitPromise;
         }
     } catch (err) {
         console.error('DB middleware error:', err.message);
     }
 
     if (mongoose.connection.readyState !== 1) {
-        if (req.method === 'POST' || req.path === '/login' || req.path === '/register') {
+        if (req.method === 'POST') {
             return res.status(503).send("Database is reconnecting. Please click submit again.");
         }
     }
@@ -167,30 +175,45 @@ app.use((req, res, next) => {
     next();
 });
 
-let sessionStore;
-try {
-    const MongoStore = require('connect-mongo');
-    sessionStore = MongoStore.create({
-        mongoUrl: process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/placementPortal',
-        ttl: 7 * 24 * 60 * 60,
-        autoRemove: 'native'
-    });
-} catch (sErr) {
-    console.error('MongoStore initialization warning:', sErr.message);
-}
-
-app.use(session({
+const sessionConfig = {
     secret: process.env.SESSION_SECRET || 'placementPortalSecret',
     resave: false,
     saveUninitialized: false,
-    store: sessionStore,
     cookie: {
         maxAge: 2 * 60 * 60 * 1000,   // 2 hours active session timeout for shared device security
         httpOnly: true,                // Prevents client-side JS from reading cookie
         secure: false,                 // Compatible across Vercel, Render and local proxies
         sameSite: 'lax'
     }
-}));
+};
+
+const memoryFallbackSession = session(sessionConfig);
+let mongoSessionMiddleware = null;
+
+// Lazily attach MongoStore once Mongoose connects so sessions use the active client
+// (works reliably on both Vercel serverless and local fallback without duplicate pools).
+app.use((req, res, next) => {
+    if (!mongoSessionMiddleware && mongoose.connection.readyState === 1) {
+        try {
+            const MongoStorePkg = require('connect-mongo');
+            const MongoStore = MongoStorePkg.default || MongoStorePkg.MongoStore || MongoStorePkg;
+            if (MongoStore && typeof MongoStore.create === 'function') {
+                const store = MongoStore.create({
+                    client: mongoose.connection.getClient(),
+                    ttl: 7 * 24 * 60 * 60,
+                    autoRemove: 'native'
+                });
+                if (store.collectionP && typeof store.collectionP.catch === 'function') {
+                    store.collectionP.catch(err => console.error('MongoStore index warning:', err.message));
+                }
+                mongoSessionMiddleware = session({ ...sessionConfig, store });
+            }
+        } catch (sErr) {
+            console.error('MongoStore initialization warning:', sErr.message);
+        }
+    }
+    return (mongoSessionMiddleware || memoryFallbackSession)(req, res, next);
+});
 
 // ─── Static File Serving ──────────────────────────────────────────────────────
 app.use(express.static(path.join(process.cwd(), 'frontend/public')));
@@ -200,6 +223,21 @@ app.use('/uploads', express.static(path.join(process.cwd(), 'frontend/public/upl
 app.set('views', path.join(process.cwd(), 'frontend/views'));
 
 const renderView = require('./backend/utils/renderView');
+
+// Fallback default avatar when no uploaded file exists on disk
+app.get('/uploads/profiles/default.png', (req, res) => {
+    res.setHeader('Content-Type', 'image/svg+xml');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.send('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="64" fill="#e2e8f0"/><circle cx="64" cy="48" r="22" fill="#94a3b8"/><path d="M24 114c4-22 20-34 40-34s36 12 40 34" fill="#94a3b8"/></svg>');
+});
+
+// Health check endpoint for uptime monitoring and quick diagnostics
+app.get('/health', (req, res) => {
+    res.json({
+        status: 'ok',
+        dbReady: mongoose.connection.readyState === 1
+    });
+});
 
 // ─── Home Route ───────────────────────────────────────────────────────────────
 app.get('/', (req, res) => {

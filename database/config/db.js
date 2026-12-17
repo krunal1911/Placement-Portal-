@@ -19,11 +19,17 @@ const connectDB = async () => {
     }
 
     const urisToTry = [];
+    const addUri = (uri) => {
+        if (uri && !urisToTry.includes(uri)) urisToTry.push(uri);
+    };
+
     if (process.env.MONGODB_URI) {
-        urisToTry.push(process.env.MONGODB_URI);
+        addUri(process.env.MONGODB_URI);
     }
-    urisToTry.push('mongodb+srv://desaikrunal2005_db_user:XIdzUVr0oiicYkYl@cluster0.jketbal.mongodb.net/placementPortal');
-    urisToTry.push('mongodb://127.0.0.1:27017/placementPortal');
+    addUri('mongodb+srv://desaikrunal2005_db_user:XIdzUVr0oiicYkYl@cluster0.jketbal.mongodb.net/placementPortal');
+    if (!process.env.VERCEL) {
+        addUri('mongodb://127.0.0.1:27017/placementPortal');
+    }
 
     connectionPromise = (async () => {
         for (const uri of urisToTry) {

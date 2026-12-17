@@ -695,13 +695,13 @@ async function seedIfEmpty() {
     try {
         const aptCount = await Question.countDocuments();
         const techCount = await TechnicalQuestion.countDocuments();
-        if (aptCount < 40 || techCount < 40) {
-            console.log("Database has few questions. Auto-seeding 100 questions...");
-            await Question.deleteMany({});
-            await TechnicalQuestion.deleteMany({});
+        if (aptCount === 0) {
+            console.log("Aptitude question bank is empty. Auto-seeding 50 questions...");
             await Question.insertMany(aptitudeQuestions);
+        }
+        if (techCount === 0) {
+            console.log("Technical question bank is empty. Auto-seeding 50 questions...");
             await TechnicalQuestion.insertMany(technicalQuestions);
-            console.log("Successfully auto-seeded 100 questions.");
         }
     } catch (err) {
         console.error("Auto-seeding failed:", err);

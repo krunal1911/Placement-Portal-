@@ -108,8 +108,6 @@ exports.login = async (req, res) => {
             return res.status(400).send("Invalid Email or Password.");
         }
 
-        delete req.session.admin;
-
         const token = sign({
             type: "user",
             id: String(user._id),
@@ -119,6 +117,12 @@ exports.login = async (req, res) => {
             branch: user.branch,
             semester: user.semester
         });
+
+        if (!req.session) {
+            return res.json({ success: true, message: "Login Successful", token });
+        }
+
+        delete req.session.admin;
 
         req.session.user = {
             id: user._id,

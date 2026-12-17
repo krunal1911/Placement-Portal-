@@ -18,6 +18,7 @@ const ActiveExamLink = require("../../database/models/ActiveExamLink");
 
 const renderView = require("../utils/renderView");
 const { sign: signAdminToken } = require("../utils/authToken");
+const extractPdfText = require("../utils/extractPdfText");
 
 // ==========================================
 // VIEW PAGES
@@ -55,7 +56,7 @@ exports.showAddCompany = (req, res) => {
 };
 
 exports.showManageCompanies = (req, res) => {
-    renderView(res, "manage-companies.html");
+    renderView(res, "add-company.html");
 };
 
 exports.showResults = (req, res) => {
@@ -263,16 +264,7 @@ exports.getAdminAnalytics = async (req, res) => {
             totalCompanies = allCompanies.length;
             totalApplications = allApplications.length;
 
-            let allResults = [];
-            try {
-                const ResultModel = require("../../database/models/Result");
-                allResults = await ResultModel.find();
-            } catch (rErr) {
-                try {
-                    const ResultModel = require("../../database/models/result");
-                    allResults = await ResultModel.find();
-                } catch (e) {}
-            }
+            const allResults = await Result.find();
 
             totalTests = allResults.length;
             let totalScoreSum = 0;
@@ -551,25 +543,13 @@ exports.getProctoringData = async (req, res) => {
                 }).select("userId");
                 const applicantUserIds = companyApps.map(a => a.userId).filter(Boolean);
 
-                let ResultModel;
-                try {
-                    ResultModel = require("../../database/models/Result");
-                } catch (rE) {
-                    try {
-                        ResultModel = require("../../database/models/result");
-                    } catch (e2) {}
-                }
-
-                let testUserIds = [];
-                if (ResultModel) {
-                    const companyResults = await ResultModel.find({
-                        $or: [
-                            { companyName: regexComp },
-                            { company: regexComp }
-                        ]
-                    }).select("userId");
-                    testUserIds = companyResults.map(r => r.userId).filter(Boolean);
-                }
+                const companyResults = await Result.find({
+                    $or: [
+                        { companyName: regexComp },
+                        { company: regexComp }
+                    ]
+                }).select("userId");
+                const testUserIds = companyResults.map(r => r.userId).filter(Boolean);
 
                 const allCompanyUserIds = Array.from(new Set([
                     ...applicantUserIds.map(id => String(id._id || id)),
@@ -759,8 +739,10 @@ exports.adminLogin = async (req, res) => {
 
         console.log(`[DEBUG - Admin Login] Attempting login. Username: "${username}"`);
 
-        delete req.session.admin;
-        delete req.session.user;
+        if (req.session) {
+            delete req.session.admin;
+            delete req.session.user;
+        }
 
         const regexUsername = new RegExp(`^${username.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&")}$`, "i");
         const admin = await Admin.findOne({ username: regexUsername });
@@ -785,8 +767,6 @@ exports.adminLogin = async (req, res) => {
             companyName: admin.companyName || ""
         };
 
-        req.session.admin = adminIdentity;
-
         const token = signAdminToken({
             type: "admin",
             id: String(admin._id),
@@ -794,6 +774,12 @@ exports.adminLogin = async (req, res) => {
             role: admin.role,
             companyName: admin.companyName || ""
         });
+
+        if (!req.session) {
+            return res.json({ message: "Success", token, admin: adminIdentity });
+        }
+
+        req.session.admin = adminIdentity;
 
         req.session.save((err) => {
             if (err) {
@@ -1074,12 +1060,10 @@ exports.deleteTechnicalQuestion = async (req, res) => {
     }
 };
 
-async function parseQuestionsFromPDF(filePath) {
+async function parseQuestionsFromPDF(fileSource) {
     try {
-        const pdfParse = require("pdf-parse");
-        const dataBuffer = fs.readFileSync(filePath);
-        const pdfData = await pdfParse(dataBuffer);
-        const text = pdfData.text || "";
+        const dataBuffer = Buffer.isBuffer(fileSource) ? fileSource : fs.readFileSync(fileSource);
+        const text = await extractPdfText(dataBuffer);
         const questions = [];
 
         const blocks = text.split(/(?:Question\s*\d+[:.]?|\bQ\d+[:.]?|\b\d+[\.\)]\s+)/i);
@@ -1187,10 +1171,12 @@ exports.importQuestions = async (req, res) => {
         let rows = [];
 
         if (ext === ".pdf") {
-            rows = await parseQuestionsFromPDF(req.file.path);
+            rows = await parseQuestionsFromPDF(req.file.buffer || req.file.path);
         } else {
             const XLSX = require("xlsx");
-            const workbook = XLSX.readFile(req.file.path);
+            const workbook = req.file.buffer
+                ? XLSX.read(req.file.buffer, { type: "buffer" })
+                : XLSX.readFile(req.file.path);
             const sheetName = workbook.SheetNames[0];
             const sheet = workbook.Sheets[sheetName];
             const rawData = XLSX.utils.sheet_to_json(sheet);
@@ -1285,11 +1271,13 @@ exports.importQuestions = async (req, res) => {
             }
         }
 
-        // Clean uploaded file from disk after parsing
-        try {
-            if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
-        } catch (e) {
-            console.error("Cleanup error:", e);
+        // Clean uploaded file from disk if present
+        if (req.file.path) {
+            try {
+                if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+            } catch (e) {
+                console.error("Cleanup error:", e);
+            }
         }
 
         res.send(`
@@ -1616,9 +1604,8 @@ exports.deleteStudent = async (req, res) => {
         // 3. Delete associated Notifications
         await Notification.deleteMany({ userId: id });
 
-        // 4. Delete associated Results / Test History if model exists
+        // 4. Delete associated Results / Test History
         try {
-            const Result = require("../../database/models/Result");
             await Result.deleteMany({ userId: id });
         } catch (rErr) {}
 
