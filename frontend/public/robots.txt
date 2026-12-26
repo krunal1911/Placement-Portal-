@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /admin-dashboard
+Disallow: /students
+Disallow: /manage-questions
+Disallow: /applications
+Disallow: /proctoring
+
+Sitemap: https://placement-portal-xu36.onrender.com/sitemap.xml
