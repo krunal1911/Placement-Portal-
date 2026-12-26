@@ -1,0 +1,15 @@
+{
+  "appName": "Placement Portal",
+  "appId": "com.krunaldesai.placementportal",
+  "version": "1.0.0",
+  "buildNumber": 1,
+  "backends": {
+    "production": "https://placement-portal-vert-beta.vercel.app",
+    "localDevEmulatorAndroid": "http://10.0.2.2:3000"
+  },
+  "platforms": ["android", "ios"],
+  "permissions": {
+    "android": ["INTERNET", "CAMERA"],
+    "ios": ["NSCameraUsageDescription"]
+  }
+}

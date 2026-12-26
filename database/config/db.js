@@ -1,61 +1,66 @@
-const mongoose = require('mongoose');
+const dns = require("dns");
+if (typeof dns.setDefaultResultOrder === "function") {
+  dns.setDefaultResultOrder("ipv4first");
+}
 
-let connectionPromise = null;
+const { PrismaClient } = require("@prisma/client");
 
-// Single source of truth: connect only to the configured MongoDB URI (the shared
-// cloud database). We intentionally do NOT fall back to a local MongoDB instance —
-// a silent fallback previously caused writes (new questions, applications, etc.)
-// to land in a throwaway local database whenever the cloud connection was briefly
-// slow, making data look "mixed" or missing depending on which machine/DB you
-// checked afterwards.
+function tuneNeonUrl(rawUrl) {
+  if (!rawUrl) return rawUrl;
+  let url = rawUrl.trim();
+  const addParam = (key, value) => {
+    if (!url.includes(`${key}=`)) {
+      url += (url.includes("?") ? "&" : "?") + `${key}=${value}`;
+    }
+  };
+  if (url.includes("-pooler")) {
+    addParam("pgbouncer", "true");
+  }
+  addParam("connect_timeout", "30");
+  addParam("pool_timeout", "30");
+  return url;
+}
+
+const globalForPrisma = globalThis;
+
+// Prefer DATABASE_URL, tuned with pgbouncer + generous timeouts for Neon cold starts
+const dbUrl = tuneNeonUrl(process.env.DATABASE_URL || process.env.DATABASE_URL_UNPOOLED);
+
+const prisma =
+  globalForPrisma.__webPlacementPrisma ||
+  new PrismaClient({
+    datasources: dbUrl ? { db: { url: dbUrl } } : undefined,
+    log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"]
+  });
+
+if (process.env.NODE_ENV !== "production") {
+  globalForPrisma.__webPlacementPrisma = prisma;
+}
+
+let isReady = false;
+
 const connectDB = async () => {
-    if (mongoose.connection.readyState === 1) {
-        return;
+  if (isReady) return true;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      isReady = true;
+      console.log("✅ Neon PostgreSQL connected (shared with Android app & backend API)!");
+      return true;
+    } catch (err) {
+      isReady = false;
+      console.warn(`⏳ PostgreSQL attempt ${attempt} failed: ${err.message.split("\n").pop()}`);
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 1500));
+      }
     }
-
-    if (connectionPromise) {
-        await connectionPromise;
-        return;
-    }
-
-    const urisToTry = [];
-    const addUri = (uri) => {
-        if (uri && !urisToTry.includes(uri)) urisToTry.push(uri);
-    };
-
-    if (process.env.MONGODB_URI) {
-        addUri(process.env.MONGODB_URI);
-    }
-    addUri('mongodb+srv://desaikrunal2005_db_user:XIdzUVr0oiicYkYl@cluster0.jketbal.mongodb.net/placementPortal');
-    if (!process.env.VERCEL) {
-        addUri('mongodb://127.0.0.1:27017/placementPortal');
-    }
-
-    connectionPromise = (async () => {
-        for (const uri of urisToTry) {
-            try {
-                console.log(`Connecting to MongoDB (${uri.includes('srv') ? 'Atlas Cloud' : 'Local'})...`);
-                await mongoose.connect(uri, {
-                    serverSelectionTimeoutMS: 5000,
-                    connectTimeoutMS: 5000
-                });
-                console.log('✅ MongoDB Connected successfully!');
-
-                try {
-                    const { seedIfEmpty } = require('../scripts/seedQuestions');
-                    await seedIfEmpty();
-                } catch (sErr) {}
-
-                return;
-            } catch (err) {
-                console.warn(`Connection failed to ${uri.includes('srv') ? 'Atlas Cloud' : 'Local'}: ${err.message}`);
-            }
-        }
-        connectionPromise = null;
-        console.error('❌ All MongoDB connection attempts failed.');
-    })();
-
-    await connectionPromise;
+  }
+  console.error("❌ Could not connect to Neon PostgreSQL right now (check Wi-Fi IPv6 or test on mobile hotspot / deploy to Render).");
+  return false;
 };
 
+connectDB.prisma = prisma;
+connectDB.isReady = () => isReady;
+
 module.exports = connectDB;
+module.exports.prisma = prisma;

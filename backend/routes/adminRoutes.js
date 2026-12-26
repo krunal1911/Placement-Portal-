@@ -99,6 +99,7 @@ router.post("/admin-login", adminController.adminLogin);
 router.post("/add-admin", requireSuperAdmin, adminController.addAdmin);
 router.post("/reset-student-password", requireAdmin, adminController.resetStudentPassword);
 router.post("/add-question", requireAdmin, adminController.addQuestion);
+router.post("/generate-ai-questions", requireAdmin, adminController.generateAIQuestions);
 router.post("/exam-settings/:type", requireAdmin, adminController.updateExamSettings);
 router.post("/update-question/:id", requireAdmin, adminController.updateQuestion);
 router.post("/update-technical/:id", requireAdmin, adminController.updateTechnicalQuestion);

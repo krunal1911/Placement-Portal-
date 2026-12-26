@@ -1,0 +1,235 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DATABASE_URL_UNPOOLED")
+}
+
+enum AdminRole {
+  SUPERADMIN
+  ADMIN
+}
+
+enum AdminRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ApplicationStatus {
+  APPLIED
+  SHORTLISTED
+  INTERVIEW_SCHEDULED
+  SELECTED
+  REJECTED
+}
+
+enum ExamCategory {
+  APTITUDE
+  TECHNICAL
+}
+
+enum ExamType {
+  APTITUDE
+  TECHNICAL
+  COMBINED
+}
+
+enum NotificationCategory {
+  DRIVE
+  EXAM
+  RESUME
+  SYSTEM
+}
+
+model User {
+  id                       String         @id @default(uuid())
+  name                     String
+  email                    String         @unique
+  passwordHash             String
+  branch                   String         @default("Computer Engineering")
+  semester                 String         @default("Sem 1")
+  phone                    String         @default("")
+  cgpa                     Float          @default(0)
+  skills                   String         @default("")
+  linkedin                 String         @default("")
+  github                   String         @default("")
+  resumeName               String         @default("")
+  resumeUrl                String         @default("")
+  profileImage             String         @default("")
+  testsTaken               Int            @default(0)
+  averageScore             Float          @default(0)
+  passwordResetRequested   Boolean        @default(false)
+  passwordResetRequestedAt DateTime?
+  createdAt                DateTime       @default(now())
+  updatedAt                DateTime       @updatedAt
+
+  projects      Project[]
+  applications  Application[]
+  results       TestResult[]
+  notifications Notification[]
+  cheatingLogs  CheatingLog[]
+
+  @@index([averageScore(sort: Desc)])
+}
+
+model Project {
+  id          String   @id @default(uuid())
+  userId      String
+  title       String
+  tech        String   @default("")
+  description String   @default("")
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Admin {
+  id           String           @id @default(uuid())
+  username     String           @unique
+  passwordHash String
+  role         AdminRole        @default(ADMIN)
+  companyName  String           @default("")
+  createdAt    DateTime         @default(now())
+
+  createdLinks ActiveExamLink[]
+}
+
+model AdminRequest {
+  id          String             @id @default(uuid())
+  name        String
+  email       String             @unique
+  companyName String             @default("")
+  reason      String             @default("")
+  status      AdminRequestStatus @default(PENDING)
+  createdAt   DateTime           @default(now())
+}
+
+model Company {
+  id           String        @id @default(uuid())
+  companyName  String
+  jobRole      String
+  packageLpa   String
+  location     String
+  workMode     String        @default("Hybrid")
+  eligibility  String
+  deadline     String
+  description  String        @default("")
+  tags         String[]      @default([])
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  applications Application[]
+
+  @@index([companyName])
+}
+
+model Application {
+  id        String            @id @default(uuid())
+  userId    String
+  companyId String
+  status    ApplicationStatus @default(APPLIED)
+  appliedAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, companyId])
+  @@index([userId])
+  @@index([companyId])
+}
+
+model Question {
+  id           String       @id @default(uuid())
+  examCategory ExamCategory
+  subject      String       @default("General")
+  topic        String       @default("General")
+  difficulty   String       @default("Easy")
+  companyName  String       @default("General")
+  question     String
+  options      String[]
+  correctIndex Int
+  explanation  String       @default("")
+  marks        Int          @default(1)
+  createdAt    DateTime     @default(now())
+
+  @@unique([companyName, examCategory, question])
+  @@index([examCategory, companyName])
+}
+
+model ExamSettings {
+  id              String   @id @default(uuid())
+  examType        ExamType @unique
+  examName        String
+  durationMinutes Int      @default(20)
+  updatedAt       DateTime @updatedAt
+}
+
+model ActiveExamLink {
+  id          String   @id @default(uuid())
+  examType    ExamType
+  companyName String
+  token       String   @unique
+  expiresAt   DateTime
+  isActive    Boolean  @default(true)
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  createdBy Admin? @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([companyName, isActive])
+}
+
+model TestResult {
+  id             String   @id @default(uuid())
+  userId         String
+  examType       ExamType
+  companyName    String   @default("General")
+  score          Int
+  totalQuestions Int
+  percentage     Float
+  answersJson    Json?
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+model Notification {
+  id        String               @id @default(uuid())
+  userId    String?
+  title     String
+  message   String
+  category  NotificationCategory @default(SYSTEM)
+  isRead    Boolean              @default(false)
+  createdAt DateTime             @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+model CheatingLog {
+  id             String   @id @default(uuid())
+  userId         String?
+  candidateName  String   @default("")
+  candidateEmail String   @default("")
+  testType       String
+  incidentType   String
+  details        String
+  aiAnalysis     String   @default("")
+  companyName    String   @default("General")
+  snapshotImage  String   @default("")
+  createdAt      DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt(sort: Desc)])
+}

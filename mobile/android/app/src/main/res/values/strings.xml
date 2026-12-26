@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Placement Portal</string>
+    <string name="title_activity_main">Placement Portal</string>
+    <string name="package_name">com.krunaldesai.placementportal</string>
+    <string name="custom_url_scheme">com.krunaldesai.placementportal</string>
+</resources>

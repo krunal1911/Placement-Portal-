@@ -6,9 +6,8 @@
   "scripts": {
     "start": "node app.js",
     "dev": "nodemon app.js",
-    "seed": "node database/scripts/seedQuestions.js",
-    "sync-db": "node database/scripts/syncDb.js",
-    "add-admin": "node database/scripts/addAdmin.js",
+    "db:generate": "prisma generate",
+    "seed": "echo 'Use placement-portal-backend/prisma/seed.js to seed the shared PostgreSQL DB'",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],
@@ -19,6 +18,7 @@
   },
   "type": "commonjs",
   "dependencies": {
+    "@prisma/client": "^6.16.0",
     "bcryptjs": "^3.0.3",
     "chart.js": "^4.5.1",
     "cloudinary": "^1.41.3",
@@ -37,6 +37,7 @@
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
-    "nodemon": "^3.1.14"
+    "nodemon": "^3.1.14",
+    "prisma": "^6.16.0"
   }
 }

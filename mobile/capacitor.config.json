@@ -1,0 +1,33 @@
+{
+  "appId": "com.krunaldesai.placementportal",
+  "appName": "Placement Portal",
+  "webDir": "assets/www",
+  "server": {
+    "url": "https://placement-portal-vert-beta.vercel.app",
+    "cleartext": true,
+    "androidScheme": "https",
+    "errorPath": "error.html"
+  },
+  "android": {
+    "allowMixedContent": true,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "allowsLinkPreview": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1200,
+      "backgroundColor": "#1e3a8a",
+      "showSpinner": true,
+      "spinnerColor": "#ffffff"
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#1e3a8a"
+    }
+  }
+}
+

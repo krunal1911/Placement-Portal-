@@ -24,3 +24,13 @@ scratch/
 # Logs
 *.log
 npm-debug.log*
+
+# Mobile Capacitor build artifacts
+mobile/node_modules/
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/local.properties
+mobile/android/capacitor-cordova-android-plugins/
+mobile/ios/App/Pods/
+mobile/ios/App/build/
