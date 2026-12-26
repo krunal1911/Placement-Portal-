@@ -385,8 +385,7 @@ exports.uploadProfileImage = async (req, res) => {
     if (!req.file) return res.status(400).send("No image file selected.");
     let imageUrl = "";
     try {
-      const uploaded = await uploadFile(req.file.buffer, "profiles", "image");
-      imageUrl = uploaded.secure_url || uploaded.url || "";
+      imageUrl = await uploadFile(req.file.buffer, "profiles", req.file.originalname || "avatar.png", "image");
     } catch {
       imageUrl = `data:${req.file.mimetype};base64,${req.file.buffer.toString("base64")}`;
     }
@@ -402,13 +401,7 @@ exports.uploadResume = async (req, res) => {
   try {
     const id = activeUserId(req);
     if (!req.file) return res.status(400).send("Please select a PDF file.");
-    let resumeUrl = "";
-    try {
-      const uploaded = await uploadFile(req.file.buffer, "resumes", "raw");
-      resumeUrl = uploaded.secure_url || uploaded.url || "";
-    } catch {
-      resumeUrl = req.file.originalname;
-    }
+    const resumeUrl = await uploadFile(req.file.buffer, "resumes", req.file.originalname || "resume.pdf", "raw");
     await prisma.user.update({
       where: { id },
       data: { resumeName: req.file.originalname, resumeUrl }
